@@ -92,23 +92,70 @@ public class AsyncAssetManager {
     public static void unpackComponents(Context ctx){
         ProgressLayout.setProgress(ProgressLayout.EXTRACT_COMPONENTS, 0);
         sExecutorService.execute(() -> {
-            try {
-                unpackComponent(ctx, "caciocavallo", false);
-                unpackComponent(ctx, "caciocavallo17", false);
-                // Since the Java module system doesn't allow multiple JARs to declare the same module,
-                // we repack them to a single file here
-                unpackLwjglNatives(ctx);
-                unpackComponent(ctx, "lwjgl3/3.3.3", false);
-                unpackComponent(ctx, "lwjgl3/3.4.1", false);
-                unpackComponent(ctx, "security", true);
-                unpackComponent(ctx, "arc_dns_injector", true);
-                unpackComponent(ctx, "MioLibPatcher", true);
-                unpackComponent(ctx, "forge_installer", true);
-            } catch (IOException e) {
-                Log.e("AsyncAssetManager", "Failed to unpack components !",e );
-            }
+            // Each step runs on its own, so one failing step does not stop the LWJGL jars from being extracted
+            unpackStep("caciocavallo", () -> unpackComponent(ctx, "caciocavallo", false));
+            unpackStep("caciocavallo17", () -> unpackComponent(ctx, "caciocavallo17", false));
+            // Since the Java module system doesn't allow multiple JARs to declare the same module,
+            // we repack them to a single file here
+            unpackStep("lwjgl natives", () -> unpackLwjglNatives(ctx));
+            unpackStep("lwjgl3/3.3.3", () -> unpackLwjgl3(ctx, "3.3.3"));
+            unpackStep("lwjgl3/3.4.1", () -> unpackLwjgl3(ctx, "3.4.1"));
+            unpackStep("security", () -> unpackComponent(ctx, "security", true));
+            unpackStep("arc_dns_injector", () -> unpackComponent(ctx, "arc_dns_injector", true));
+            unpackStep("MioLibPatcher", () -> unpackComponent(ctx, "MioLibPatcher", true));
+            unpackStep("forge_installer", () -> unpackComponent(ctx, "forge_installer", true));
             ProgressLayout.clearProgress(ProgressLayout.EXTRACT_COMPONENTS);
         });
+    }
+
+    /** One extraction step, which can fail on its own */
+    private interface UnpackStepAction {
+        void run() throws IOException;
+    }
+
+    private static void unpackStep(String name, UnpackStepAction action) {
+        try {
+            action.run();
+        } catch (Exception e) {
+            Log.e("AsyncAssetManager", "Failed to unpack " + name + " !", e);
+        }
+    }
+
+    /**
+     * Held while the LWJGL 3 folders are written. The background unpack and the launch both take it,
+     * so one never reads or rewrites a folder while the other is writing it.
+     */
+    public static final Object LWJGL3_LOCK = new Object();
+
+    /** Unpacks one LWJGL 3 version in the background, under LWJGL3_LOCK */
+    private static void unpackLwjgl3(Context ctx, String lwjglVer) throws IOException {
+        synchronized (LWJGL3_LOCK) {
+            unpackComponent(ctx, "lwjgl3/" + lwjglVer, false);
+        }
+    }
+
+    /**
+     * Extracts the LWJGL 3 jars of one version on the calling thread, replacing what is in its folder.
+     * The launch uses this when the jars are missing, so it does not depend on the background extraction.
+     * @param ctx the context that provides the assets
+     * @param lwjglVer the LWJGL version folder, "3.3.3" or "3.4.1"
+     * @throws IOException when a file cannot be written, with the reason in the message
+     */
+    public static void extractLwjgl3Now(Context ctx, String lwjglVer) throws IOException {
+        synchronized (LWJGL3_LOCK) {
+            File lwjglDir = new File(Tools.DIR_GAME_HOME, "lwjgl3/" + lwjglVer);
+            if (lwjglDir.exists()) FileUtils.deleteDirectory(lwjglDir);
+            FileUtils.forceMkdir(lwjglDir);
+
+            String assetDir = "components/lwjgl3/" + lwjglVer;
+            String[] fileList = ctx.getAssets().list(assetDir);
+            if (fileList == null) throw new IOException("LWJGL assets are missing from the APK: " + assetDir);
+            // The version file is copied last, so it only exists once the jars are in place
+            for (String fileName : fileList) {
+                if (!fileName.equals("version")) Tools.copyAssetFile(ctx, assetDir + "/" + fileName, lwjglDir.getAbsolutePath(), true);
+            }
+            Tools.copyAssetFile(ctx, assetDir + "/version", lwjglDir.getAbsolutePath(), true);
+        }
     }
     // Piggybacks off of the java modules extracting later to use their version files for update checks
     // This is indeed prone to breaking.
@@ -131,6 +178,11 @@ public class AsyncAssetManager {
                 if (release1.equals(release2))
                     shouldUpdate = false;
             }
+
+            // The version file can exist while the natives are gone, so unpack them again when their folder is empty
+            File nativesDir = new File(rootDir + "/" + pathToLwjglNatives);
+            String[] presentNatives = nativesDir.isDirectory() ? nativesDir.list() : null;
+            if (presentNatives == null || presentNatives.length == 0) shouldUpdate = true;
 
             if (shouldUpdate) {
                 Log.i("UnpackLwjgl", lwjglVer + " was installed manually, or does not exist, unpacking new...");

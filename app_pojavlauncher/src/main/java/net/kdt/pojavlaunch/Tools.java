@@ -461,7 +461,7 @@ public final class Tools {
         OldVersionsUtils.selectOpenGlVersion(versionInfo);
 
 
-        String launchClasspath = generateLaunchClasspath(versionInfo, versionId);
+        String launchClasspath = generateLaunchClasspath(activity, versionInfo, versionId);
 
         List<String> javaArgList = new ArrayList<>();
 
@@ -897,7 +897,7 @@ public final class Tools {
     public static String getClientClasspath(String version) {
         return DIR_HOME_VERSION + "/" + version + "/" + version + ".jar";
     }
-    public static String generateLaunchClasspath(JMinecraftVersionList.Version info, String actualname) {
+    public static String generateLaunchClasspath(Context ctx, JMinecraftVersionList.Version info, String actualname) {
         StringBuilder launchClasspath = new StringBuilder(); //versnDir + "/" + version + "/" + version + ".jar:";
         String libClasspath = getLibClasspath(info); // Sets lwjglVersion, janky, but we can't get it any simpler
         String internalLwjglVersion = iLwjglVersion >= 341 ? "3.4.1" : "3.3.3";
@@ -906,12 +906,20 @@ public final class Tools {
         String lwjglMerged = lwjgl3Folder.getAbsolutePath() + "/lwjgl-"+internalLwjglVersion+"-merged-modules.jar";
         String lwjglxFile = lwjgl3Folder + "/lwjgl-lwjglx.jar";
 
-        if (!new File(lwjglCore).exists() || !new File(lwjglMerged).exists() || !new File(lwjglxFile).exists()) {
-            try { // Delete the folder so on restart will re-extract them.
-                if (lwjgl3Folder.exists())
-                    org.apache.commons.io.FileUtils.deleteDirectory(lwjgl3Folder);
-            } catch (IOException ignored) {}
-            throw new RuntimeException("LWJGL jars incomplete, restart the app to reextract them.");
+        // Checked under the lock the background unpack holds while it writes these folders, so the jars are never read mid-write
+        synchronized (AsyncAssetManager.LWJGL3_LOCK) {
+            if (!new File(lwjglCore).exists() || !new File(lwjglMerged).exists() || !new File(lwjglxFile).exists()) {
+                // The background unpack may not have finished, or may have stopped early, so extract them here
+                try {
+                    AsyncAssetManager.extractLwjgl3Now(ctx, internalLwjglVersion);
+                } catch (IOException e) {
+                    throw new RuntimeException("LWJGL jars could not be extracted: " + e, e);
+                }
+                if (!new File(lwjglCore).exists() || !new File(lwjglMerged).exists() || !new File(lwjglxFile).exists()) {
+                    throw new RuntimeException("LWJGL jars are still missing after extraction, folder: " + lwjgl3Folder.getAbsolutePath()
+                            + ", files: " + java.util.Arrays.toString(lwjgl3Folder.list()));
+                }
+            }
         }
         launchClasspath.append(lwjglCore).append(":");
         // 2nd in priority in case we need to merge lwjgl.jar again for testing
