@@ -439,21 +439,21 @@ static void shared_SDL_DestroyWindow_Func(SDL_Window *window) {
     g_real_SDL_DestroyWindow(window);
 }
 
-static void resolve_SDL_GetError(void) {
-    if (g_real_SDL_GetError != NULL) return;
-    void *lib = dlopen("libSDL3.so", RTLD_NOLOAD);
-    if (lib != NULL) {
-        g_real_SDL_GetError = (SDL_GetError_t) dlsym(lib, "SDL_GetError");
+static void resolve_SDL_GetError(void *lib) {
+    if (g_real_SDL_GetError != NULL || lib == NULL) return;
+    g_real_SDL_GetError = (SDL_GetError_t) dlsym(lib, "SDL_GetError");
+    if (g_real_SDL_GetError == NULL) {
+        LOGI("SDL window sharing: SDL_GetError could not be looked up");
     }
 }
 
-void *sdl_window_share_dlsym(const char *symbol, void *real) {
+void *sdl_window_share_dlsym(void *lib, const char *symbol, void *real) {
     if (symbol == NULL || real == NULL) return NULL;
     if (strcmp(symbol, "SDL_CreateWindow") == 0) {
         pthread_mutex_lock(&g_shared_window_mutex);
         g_real_SDL_CreateWindow = (SDL_CreateWindow_t) real;
         pthread_mutex_unlock(&g_shared_window_mutex);
-        resolve_SDL_GetError();
+        resolve_SDL_GetError(lib);
         LOGI("SDL window sharing: SDL_CreateWindow lookup wrapped");
         return (void *) shared_SDL_CreateWindow_Func;
     }
