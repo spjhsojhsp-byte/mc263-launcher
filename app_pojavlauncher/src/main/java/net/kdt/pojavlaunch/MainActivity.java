@@ -130,6 +130,8 @@ public class MainActivity extends BaseActivity implements ControlButtonMenuListe
         Tools.useANGLE = minecraftProfile.useANGLE;
 
         String gameDirPath = Tools.getGameDirPath(minecraftProfile).getAbsolutePath();
+        // Before the load, so the game starts with the language that matches the phone
+        MCOptionUtils.applyDeviceLanguage(this, gameDirPath);
         MCOptionUtils.load(gameDirPath);
 
         Intent gameServiceIntent = new Intent(this, GameService.class);
