@@ -138,6 +138,14 @@ void *custom_dlsym(void *handle, const char *symbol) {
             return get_jni_onload_wrapper(redirect);
         }
     }
+    // LWJGL looks SDL functions up with dlsym, so the SDL window wrappers are handed out here
+    if ((redirect != NULL) && strstr(redirect->library_name, "libSDL3") != NULL) {
+        void *window_wrapper = sdl_window_share_dlsym(symbol, result);
+        if (window_wrapper != NULL) {
+            BYTEHOOK_POP_STACK();
+            return window_wrapper;
+        }
+    }
     BYTEHOOK_POP_STACK();
     return result;
 }
