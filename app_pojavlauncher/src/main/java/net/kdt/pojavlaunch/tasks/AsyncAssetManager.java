@@ -63,6 +63,19 @@ public class AsyncAssetManager {
         });
     }
 
+    /** SHA-1 of each default.json shipped before the current one. A copy that matches is one nobody edited */
+    private static final String[] EARLIER_DEFAULT_LAYOUTS_SHA1 = {
+            "8ff2036331c9d4fc000d7ddece9ea8a42f4789dc", // the layout with the joystick
+    };
+
+    /** @return whether the layout file is an untouched copy of an earlier shipped layout */
+    private static boolean isEarlierShippedLayout(File layout) {
+        for (String sha1 : EARLIER_DEFAULT_LAYOUTS_SHA1) {
+            if (Tools.compareSHA1(layout, sha1)) return true;
+        }
+        return false;
+    }
+
     /** Unpack single files, with no regard to version tracking */
     public static void unpackSingleFiles(Context ctx){
         ProgressLayout.setProgress(ProgressLayout.EXTRACT_SINGLE_FILES, 0);
@@ -75,7 +88,13 @@ public class AsyncAssetManager {
                 try (InputStream is = ctx.getAssets().open("default.json")) {
                     String assetSha1 = new String(org.apache.commons.codec.binary.Hex.encodeHex(org.apache.commons.codec.digest.DigestUtils.sha1(is)));
                     if (!Tools.compareSHA1(new File(Tools.CTRLDEF_FILE), assetSha1)) {
-                        Tools.copyAssetFile(ctx, "default.json", Tools.CTRLMAP_PATH, "new_default.json" , false);
+                        // An untouched earlier copy is replaced by the new layout. An edited one is kept, and the new
+                        // layout is written next to it as new_default.json, so no player edit is lost
+                        if (isEarlierShippedLayout(new File(Tools.CTRLDEF_FILE))) {
+                            Tools.copyAssetFile(ctx, "default.json", Tools.CTRLMAP_PATH, true);
+                        } else {
+                            Tools.copyAssetFile(ctx, "default.json", Tools.CTRLMAP_PATH, "new_default.json" , false);
+                        }
                     } else if (!new File(Tools.CTRLMAP_PATH+"/new_default.json").exists())
                     Tools.copyAssetFile(ctx, "default.json", Tools.CTRLMAP_PATH, false);
                 }

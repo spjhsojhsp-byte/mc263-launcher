@@ -33,6 +33,8 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -71,6 +73,7 @@ import net.kdt.pojavlaunch.prefs.QuickSettingSideDialog;
 import net.kdt.pojavlaunch.services.GameService;
 import net.kdt.pojavlaunch.utils.JREUtils;
 import net.kdt.pojavlaunch.utils.MCOptionUtils;
+import net.kdt.pojavlaunch.utils.TitlePackInstaller;
 import net.kdt.pojavlaunch.utils.TouchControllerInputView;
 import net.kdt.pojavlaunch.utils.TouchControllerUtils;
 import net.kdt.pojavlaunch.value.MinecraftAccount;
@@ -125,6 +128,7 @@ public class MainActivity extends BaseActivity implements ControlButtonMenuListe
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        hideSystemBars();
 
         minecraftProfile = LauncherProfiles.getCurrentProfile();
         Tools.useANGLE = minecraftProfile.useANGLE;
@@ -132,6 +136,8 @@ public class MainActivity extends BaseActivity implements ControlButtonMenuListe
         String gameDirPath = Tools.getGameDirPath(minecraftProfile).getAbsolutePath();
         // Before the load, so the game starts with the language that matches the phone
         MCOptionUtils.applyDeviceLanguage(this, gameDirPath);
+        // The Svadblock start screen is listed in options.txt before the load, like the language
+        TitlePackInstaller.install(this, gameDirPath);
         MCOptionUtils.load(gameDirPath);
 
         Intent gameServiceIntent = new Intent(this, GameService.class);
@@ -713,10 +719,31 @@ public class MainActivity extends BaseActivity implements ControlButtonMenuListe
         else return super.dispatchTrackballEvent(ev);
     }
 
+    /** The game is full screen, so it also draws into the camera notch area. BaseActivity applies this on resume */
+    @Override
+    protected boolean shouldIgnoreNotch() {
+        return true;
+    }
+
+    /**
+     * Keeps the game full screen: the status and navigation bars stay hidden and only show while the player
+     * swipes for them.
+     */
+    private void hideSystemBars() {
+        // Android 11 and later: the platform controller. Older versions keep the flags set by Tools.setFullscreen
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller == null) return;
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsets.Type.systemBars());
+        }
+    }
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         if (hasFocus) {
             Tools.setFullscreen(this, setFullscreen());
+            hideSystemBars();
         }
         super.onWindowFocusChanged(hasFocus);
         CallbackBridge.nativeSetWindowAttrib(LwjglGlfwKeycode.GLFW_FOCUSED, hasFocus ? 1 : 0);
