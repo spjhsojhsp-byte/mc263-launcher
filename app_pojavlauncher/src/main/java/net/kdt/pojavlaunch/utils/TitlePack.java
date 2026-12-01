@@ -85,8 +85,9 @@ public final class TitlePack {
     }
 
     /**
-     * Lists the pack in the resourcePacks line of options.txt text. The packs already there keep their order,
-     * "vanilla" stays first, and the pack goes last so it wins over the others. Calling it again changes nothing.
+     * Lists the pack in the resourcePacks line of options.txt text. The other packs keep their order and
+     * "vanilla" stays first. The pack always goes last, so it wins over the others, even when options.txt
+     * already lists it higher up. Calling it again changes nothing.
      * @param optionsText the options.txt text, may be empty
      * @param entry the pack's name in the list, such as file/svadblock-title.zip
      * @return the options.txt text to write
@@ -112,7 +113,9 @@ public final class TitlePack {
             }
         }
         if (!packs.contains(VANILLA)) packs.add(0, VANILLA);
-        if (!packs.contains(entry)) packs.add(entry);
+        // Moved to the end even when it is already listed, so a pack the game put after it cannot hide its texts
+        packs.remove(entry);
+        packs.add(entry);
 
         String packsLine = PACKS_KEY + formatList(packs);
         if (packsIndex < 0) kept.add(packsLine);
