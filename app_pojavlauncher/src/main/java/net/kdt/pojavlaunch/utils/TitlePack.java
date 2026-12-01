@@ -11,8 +11,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
- * The Svadblock start screen: a resource pack that replaces the title panorama, the logo, the splash and two
- * texts. Only the game's asset files are replaced, the game jar itself is not touched.
+ * The Svadblock start screen: a resource pack that replaces the title panorama and the logo, and blanks the
+ * splash and the footer text. Only the game's asset files are replaced, the game jar itself is not touched.
  * Plain Java on purpose, with no Android classes, so it can be tested on a desktop JVM.
  */
 public final class TitlePack {
@@ -20,12 +20,10 @@ public final class TitlePack {
     public static final String FILE_NAME = "svadblock-title.zip";
     /** How options.txt names the pack */
     public static final String OPTION_ENTRY = "file/" + FILE_NAME;
-    /** Text on the footer, where the game shows its copyright line */
-    public static final String CREDITS_TEXT = "Voiz INC Do not Mojang AB!";
-    /** Text on the Realms button */
-    public static final String REALMS_TEXT = "Voiz INC Realms";
+    /** Footer text, blank so the game shows no copyright line */
+    public static final String CREDITS_TEXT = "";
 
-    /** Language files that get the two texts: the codes GameLanguage can pick, plus English */
+    /** Language files that get the footer text: the codes GameLanguage can pick, plus English */
     static final String[] LANGUAGES = {"en_us", "th_th", "ja_jp", "vi_vn", "zh_cn", "zh_tw"};
 
     private static final String TITLE_DIR = "assets/minecraft/textures/gui/title/";
@@ -60,11 +58,10 @@ public final class TitlePack {
         return entries;
     }
 
-    /** @return the lang file: the footer text and the Realms button text. Keys the game does not know are ignored */
+    /** @return the lang file: only the footer text, so every other text stays the game's own */
     public static String languageJson() {
         return "{\n"
-                + "  \"title.credits\": \"" + CREDITS_TEXT + "\",\n"
-                + "  \"menu.online\": \"" + REALMS_TEXT + "\"\n"
+                + "  \"title.credits\": \"" + CREDITS_TEXT + "\"\n"
                 + "}\n";
     }
 
