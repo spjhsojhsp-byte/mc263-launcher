@@ -2,6 +2,8 @@ package net.kdt.pojavlaunch.utils;
 import static org.lwjgl.glfw.CallbackBridge.windowHeight;
 import static org.lwjgl.glfw.CallbackBridge.windowWidth;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.FileObserver;
 import android.util.Log;
@@ -20,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 public class MCOptionUtils {
@@ -113,6 +116,30 @@ public class MCOptionUtils {
             sFileObserver.startWatching();
         } catch (IOException e) {
             Log.w(Tools.APP_NAME, "Could not save options.txt", e);
+        }
+    }
+
+    /**
+     * Sets the lang line of a game folder's options.txt to the phone's language, before the game reads it.
+     * A language the player picks in game is kept: the value written last time is remembered, and it is
+     * only replaced while the file still holds that value.
+     * @param ctx the context, for the remembered value
+     * @param gameDirPath the game folder that is about to start
+     */
+    public static void applyDeviceLanguage(Context ctx, String gameDirPath) {
+        File optionFile = new File(gameDirPath, "options.txt");
+        SharedPreferences prefs = ctx.getSharedPreferences("game_language", Context.MODE_PRIVATE);
+        String rememberKey = "written:" + gameDirPath;
+        try {
+            String text = optionFile.isFile() ? Tools.read(optionFile.getAbsolutePath()) : "";
+            String wanted = GameLanguage.fromLocale(Locale.getDefault());
+            String toWrite = GameLanguage.languageToWrite(
+                    GameLanguage.readLanguage(text), prefs.getString(rememberKey, null), wanted);
+            if (toWrite == null) return;
+            Tools.write(optionFile.getAbsolutePath(), GameLanguage.withLanguage(text, toWrite));
+            prefs.edit().putString(rememberKey, toWrite).commit();
+        } catch (IOException e) {
+            Log.w(Tools.APP_NAME, "Could not set the game language", e);
         }
     }
 

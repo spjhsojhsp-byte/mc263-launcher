@@ -12,6 +12,8 @@ typedef bytehook_stub_t (*bytehook_hook_all_t)(const char *callee_path_name, con
 
 void create_chmod_hooks(bytehook_hook_all_t bytehook_hook_all_p);
 void create_sdl_hooks(bytehook_hook_all_t bytehook_hook_all_p);
+// For a dlsym on the libSDL3 handle: the wrapper for SDL_CreateWindow or SDL_DestroyWindow, or NULL for any other symbol
+void *sdl_window_share_dlsym(void *lib, const char *symbol, void *real);
 void create_dlopen_hooks(bytehook_hook_all_t bytehook_hook_all_p);
 
 #endif //POJAVLAUNCHER_NATIVE_HOOKS_H

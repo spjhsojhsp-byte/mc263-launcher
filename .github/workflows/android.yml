@@ -9,6 +9,15 @@ on:
     branches-ignore:
       - 'l10n_v3_openjdk'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to publish (leave as is for Beta 1.0)'
+        required: false
+        default: 'beta-1.0'
+      release_title:
+        description: 'Release title'
+        required: false
+        default: 'Suadblock Beta 1.0'
 
 jobs:
   build:
@@ -69,3 +78,23 @@ jobs:
             --title "Debug build (latest)" \
             --notes "Built from commit $GITHUB_SHA" \
             --prerelease
+
+      # Manual run (Actions -> Android CI -> Run workflow): publishes a named release,
+      # like v1.26.3.1-15 did, with an APK called Suadblock-<tag>.apk.
+      - name: Publish named release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.release_tag }}
+          TITLE: ${{ github.event.inputs.release_title }}
+        run: |
+          TAG="${TAG:-beta-1.0}"
+          TITLE="${TITLE:-Suadblock Beta 1.0}"
+          cp out/app-debug.apk "out/Suadblock-${TAG}.apk"
+          md5sum "out/Suadblock-${TAG}.apk" > "out/Suadblock-${TAG}.md5"
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" "out/Suadblock-${TAG}.apk" "out/Suadblock-${TAG}.md5" \
+            --target "$GITHUB_SHA" \
+            --title "$TITLE" \
+            --notes "Beta 1.0 - built from commit $GITHUB_SHA" \
+            --latest

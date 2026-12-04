@@ -9,6 +9,7 @@
 #include <dlfcn.h>
 #include <jni.h>
 #include <stdlib.h>
+#include <string.h>
 #include <pthread.h>
 
 DECL_DLSYM(SDL_InitSubSystem)
@@ -20,6 +21,8 @@ DECL_DLSYM(SDL_SetHint);
 DECL_DLSYM(SDL_SetTextInputArea);
 DECL_DLSYM(SDL_SetError);
 DECL_DLSYM(SDL_GetError);
+DECL_DLSYM(SDL_CreateWindow)
+DECL_DLSYM(SDL_DestroyWindow)
 
 
 static bool custom_SDL_InitSubSystem_Func(SDL_InitFlags flags) {
@@ -376,6 +379,91 @@ custom_SDL_CloseGamepad_Func(SDL_Gamepad *gamepad)
             gamepad,
             g_active_sdl_device_count
     );
+}
+
+/*
+ * Window sharing
+ *
+ * Android only gives SDL one window. Renderpearl's GL device creates a window, then a GL context, then a second
+ * window for OpenGL, and SDL refuses that one with "Android only supports one window". MojoSDL gets past this by
+ * making the extra window offscreen. Here the second request gets the window that already exists instead, so the
+ * game draws to the surface Android shows. Every handle is counted, and the window is only destroyed after all of
+ * its handles have been destroyed.
+ *
+ * LWJGL looks SDL functions up with dlsym rather than through the GOT, so dlopen_hook.c hands these wrappers out
+ * through sdl_window_share_dlsym().
+ */
+static pthread_mutex_t g_shared_window_mutex = PTHREAD_MUTEX_INITIALIZER;
+static SDL_Window *g_shared_window = NULL;
+static int g_shared_window_refs = 0;
+static SDL_CreateWindow_t g_real_SDL_CreateWindow = NULL;
+static SDL_DestroyWindow_t g_real_SDL_DestroyWindow = NULL;
+static SDL_GetError_t g_real_SDL_GetError = NULL;
+
+static SDL_Window *shared_SDL_CreateWindow_Func(const char *title, int w, int h, SDL_WindowFlags flags) {
+    SDL_Window *window = g_real_SDL_CreateWindow(title, w, h, flags);
+    const char *error = (window == NULL && g_real_SDL_GetError != NULL) ? g_real_SDL_GetError() : NULL;
+    bool one_window_error = error != NULL && strstr(error, "only supports one window") != NULL;
+
+    pthread_mutex_lock(&g_shared_window_mutex);
+    if (window != NULL) {
+        g_shared_window = window;
+        g_shared_window_refs = 1;
+    } else if (one_window_error) {
+        // Vulkan windows need a surface of their own, so they are never shared
+        if (g_shared_window != NULL && !(flags & SDL_WINDOW_VULKAN)) {
+            g_shared_window_refs++;
+            window = g_shared_window;
+            LOGI("SDL window sharing: Android allows one window, reusing it (%d handles)", g_shared_window_refs);
+        } else {
+            LOGI("SDL window sharing: no window to share for this request");
+        }
+    }
+    pthread_mutex_unlock(&g_shared_window_mutex);
+    return window;
+}
+
+static void shared_SDL_DestroyWindow_Func(SDL_Window *window) {
+    pthread_mutex_lock(&g_shared_window_mutex);
+    if (window != NULL && window == g_shared_window) {
+        if (g_shared_window_refs > 1) {
+            g_shared_window_refs--;
+            LOGI("SDL window sharing: handle released, %d left", g_shared_window_refs);
+            pthread_mutex_unlock(&g_shared_window_mutex);
+            return;
+        }
+        g_shared_window = NULL;
+        g_shared_window_refs = 0;
+    }
+    pthread_mutex_unlock(&g_shared_window_mutex);
+    g_real_SDL_DestroyWindow(window);
+}
+
+static void resolve_SDL_GetError(void *lib) {
+    if (g_real_SDL_GetError != NULL || lib == NULL) return;
+    g_real_SDL_GetError = (SDL_GetError_t) dlsym(lib, "SDL_GetError");
+    if (g_real_SDL_GetError == NULL) {
+        LOGI("SDL window sharing: SDL_GetError could not be looked up");
+    }
+}
+
+void *sdl_window_share_dlsym(void *lib, const char *symbol, void *real) {
+    if (symbol == NULL || real == NULL) return NULL;
+    if (strcmp(symbol, "SDL_CreateWindow") == 0) {
+        pthread_mutex_lock(&g_shared_window_mutex);
+        g_real_SDL_CreateWindow = (SDL_CreateWindow_t) real;
+        pthread_mutex_unlock(&g_shared_window_mutex);
+        resolve_SDL_GetError(lib);
+        LOGI("SDL window sharing: SDL_CreateWindow lookup wrapped");
+        return (void *) shared_SDL_CreateWindow_Func;
+    }
+    if (strcmp(symbol, "SDL_DestroyWindow") == 0) {
+        pthread_mutex_lock(&g_shared_window_mutex);
+        g_real_SDL_DestroyWindow = (SDL_DestroyWindow_t) real;
+        pthread_mutex_unlock(&g_shared_window_mutex);
+        return (void *) shared_SDL_DestroyWindow_Func;
+    }
+    return NULL;
 }
 
 void create_sdl_hooks(bytehook_hook_all_t bytehook_hook_all_p) {
